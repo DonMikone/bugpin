@@ -44,10 +44,10 @@
     "access": "public"
   },
   "scripts": {
-    "dev": "vite build --watch",
-    "build": "vite build && bun run build:types",
+    "dev": "bun run build:watch",
+    "build": "rm -rf dist && vite build && vite build --mode iife && vite build --mode annotate && bun run build:types",
     "build:types": "tsc --project tsconfig.build.json && bun run scripts/rewrite-declaration-aliases.ts",
-    "build:watch": "vite build --watch",
+    "build:watch": "vite build --mode annotate && (vite build --watch & vite build --watch --mode iife)",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "bun run build"

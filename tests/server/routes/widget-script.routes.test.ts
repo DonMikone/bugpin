@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { brotliDecompressSync } from 'node:zlib';
 import { Hono } from '../../../src/server/node_modules/hono/dist/index.js';
 import { createWidgetScriptHandler } from '../../../src/server/routes/widget/script';
 
@@ -25,7 +26,7 @@ describe('GET /widget.js', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('serves the raw script with caching headers when gzip is not accepted', async () => {
+  it('serves the raw script with caching headers when no compression is accepted', async () => {
     fs.writeFileSync(file, V1);
     const res = await get();
 
@@ -40,9 +41,20 @@ describe('GET /widget.js', () => {
     expect(res.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
   });
 
-  it('serves a gzipped body when the client accepts gzip', async () => {
+  it('prefers brotli when the client accepts it', async () => {
     fs.writeFileSync(file, V1);
     const res = await get({ 'accept-encoding': 'gzip, deflate, br' });
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-encoding')).toBe('br');
+    const body = Buffer.from(await res.arrayBuffer());
+    expect(brotliDecompressSync(body).toString('utf8')).toBe(V1);
+    expect(body.byteLength).toBeLessThan(V1.length);
+  });
+
+  it('serves a gzipped body when the client accepts gzip but not brotli', async () => {
+    fs.writeFileSync(file, V1);
+    const res = await get({ 'accept-encoding': 'gzip, deflate' });
 
     expect(res.status).toBe(200);
     expect(res.headers.get('content-encoding')).toBe('gzip');
@@ -57,6 +69,13 @@ describe('GET /widget.js', () => {
 
     expect(res.headers.get('content-encoding')).toBeNull();
     expect(await res.text()).toBe(V1);
+  });
+
+  it('lets an explicit q=0 override the * wildcard', async () => {
+    fs.writeFileSync(file, V1);
+    const res = await get({ 'accept-encoding': 'br;q=0, *' });
+
+    expect(res.headers.get('content-encoding')).toBe('gzip');
   });
 
   it('answers 304 without body for a matching If-None-Match', async () => {

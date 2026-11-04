@@ -98,6 +98,9 @@ const zh: WidgetCatalog = {
   'annotation.defaultText': '文字',
   'annotation.buttons.cancel': '取消',
   'annotation.buttons.done': '完成',
+  'annotation.buttons.retry': '重试',
+  'annotation.loading': '正在加载标注工具…',
+  'annotation.loadError': '无法加载标注工具。请检查网络连接后重试。',
 };
 
 export default zh;

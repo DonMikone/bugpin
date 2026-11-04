@@ -104,6 +104,10 @@ const de: WidgetCatalog = {
   'annotation.defaultText': 'Text',
   'annotation.buttons.cancel': 'Abbrechen',
   'annotation.buttons.done': 'Fertig',
+  'annotation.buttons.retry': 'Erneut versuchen',
+  'annotation.loading': 'Annotationswerkzeuge werden geladen…',
+  'annotation.loadError':
+    'Die Annotationswerkzeuge konnten nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.',
 };
 
 export default de;
