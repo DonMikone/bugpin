@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { logger as honoLogger } from 'hono/logger';
 import { secureHeaders } from 'hono/secure-headers';
 import { createApiRouter } from './routes/index.js';
+import { createWidgetScriptHandler } from './routes/widget/script.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { httpsEnforcement } from './middleware/https-enforcement.js';
 import { config } from './config.js';
@@ -23,10 +24,10 @@ export function createApp(): Hono {
   // HTTPS enforcement (must be first to redirect before other processing)
   app.use('*', httpsEnforcement);
 
-  // Security headers (with exception for widget.js to allow cross-origin loading)
+  // Security headers (with exception for widget scripts to allow cross-origin loading)
   app.use('*', async (c, next) => {
-    // Skip secure headers for widget.js to allow custom CORS
-    if (c.req.path === '/widget.js') {
+    // Skip secure headers for widget scripts to allow custom CORS
+    if (c.req.path === '/widget.js' || c.req.path === '/widget-annotate.js') {
       return next();
     }
     return secureHeaders({
@@ -248,28 +249,12 @@ export function createApp(): Hono {
   app.get('/branding/*', serveBranding);
   app.get('/admin/branding/*', serveBranding);
 
-  // Serve widget script
-  app.get('/widget.js', async (c) => {
-    const filePath = `${config.widgetDir}/widget.js`;
-
-    try {
-      const file = Bun.file(filePath);
-      if (await file.exists()) {
-        return new Response(file, {
-          headers: {
-            'Content-Type': 'application/javascript',
-            'Cache-Control': 'public, max-age=3600', // 1 hour
-            'Access-Control-Allow-Origin': '*', // Allow widget to be loaded from any domain
-            'Cross-Origin-Resource-Policy': 'cross-origin',
-          },
-        });
-      }
-    } catch {
-      // File not found
-    }
-
-    return c.json({ success: false, error: 'NOT_FOUND', message: 'Widget not found' }, 404);
-  });
+  // Serve widget script and its lazily loaded annotation bundle (fabric)
+  app.get('/widget.js', createWidgetScriptHandler(`${config.widgetDir}/widget.js`));
+  app.get(
+    '/widget-annotate.js',
+    createWidgetScriptHandler(`${config.widgetDir}/widget-annotate.js`)
+  );
 
   // Root redirect
   app.get('/', (c) => {

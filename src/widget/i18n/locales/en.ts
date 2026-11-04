@@ -101,6 +101,10 @@ const en = {
   'annotation.defaultText': 'Text',
   'annotation.buttons.cancel': 'Cancel',
   'annotation.buttons.done': 'Done',
+  'annotation.buttons.retry': 'Retry',
+  'annotation.loading': 'Loading annotation tools…',
+  'annotation.loadError':
+    'Annotation tools could not be loaded. Check your connection and try again.',
 } as const satisfies Record<string, string>;
 
 export default en;

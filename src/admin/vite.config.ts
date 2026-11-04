@@ -81,6 +81,10 @@ export default defineConfig({
         target: 'http://localhost:7301',
         changeOrigin: true,
       },
+      '/widget-annotate.js': {
+        target: 'http://localhost:7301',
+        changeOrigin: true,
+      },
     },
   },
   preview: {

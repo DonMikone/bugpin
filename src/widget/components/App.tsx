@@ -4,7 +4,7 @@ import { WidgetConfig } from '../config.js';
 import { WidgetLauncherButton } from './WidgetLauncherButton.js';
 import { WidgetDialog, FormData } from './WidgetDialog.js';
 import { Toast, ToastType } from './ui';
-import { AnnotationCanvas } from '../annotate/AnnotationCanvas.js';
+import { AnnotationCanvas, preloadAnnotationCanvas } from '../annotate/AnnotationCanvas.js';
 import { CapturedMedia } from './ScreenshotManager.js';
 import { captureScreenshot, dataUrlToBlob } from '../capture/screenshot.js';
 import { captureContext, clearUserActivity } from '../capture/context.js';
@@ -35,6 +35,7 @@ function getInitialFormData(config: WidgetConfig): FormData {
 type AppDependencies = {
   WidgetDialog: typeof WidgetDialog;
   AnnotationCanvas: typeof AnnotationCanvas;
+  preloadAnnotationCanvas: typeof preloadAnnotationCanvas;
   captureScreenshot: typeof captureScreenshot;
   captureContext: typeof captureContext;
   submitReport: typeof submitReport;
@@ -49,6 +50,7 @@ interface AppProps {
 export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const WidgetDialogComponent = deps?.WidgetDialog ?? WidgetDialog;
   const AnnotationCanvasComponent = deps?.AnnotationCanvas ?? AnnotationCanvas;
+  const preloadAnnotationCanvasFn = deps?.preloadAnnotationCanvas ?? preloadAnnotationCanvas;
   const captureScreenshotFn = deps?.captureScreenshot ?? captureScreenshot;
   const captureContextFn = deps?.captureContext ?? captureContext;
   const submitReportFn = deps?.submitReport ?? submitReport;
@@ -134,7 +136,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   const handleOpenWidget = useCallback(() => {
     setStep('form');
-  }, []);
+    // Fetch the annotation bundle while the user fills in the form.
+    preloadAnnotationCanvasFn(config.serverUrl);
+  }, [preloadAnnotationCanvasFn, config.serverUrl]);
 
   // Check if there's any content in the form
   const hasContent =
@@ -447,6 +451,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           <div class="relative w-full max-w-4xl h-[770px] max-h-[calc(100vh-40px)] min-h-0 bg-background border border-solid border-border rounded shadow-lg overflow-hidden flex flex-col animate-[slideUp_0.2s_ease-out]">
             <AnnotationCanvasComponent
               screenshot={annotatingMedia.dataUrl}
+              serverUrl={config.serverUrl}
               onSave={handleAnnotationSave}
               onCancel={handleAnnotationCancel}
             />

@@ -74,6 +74,7 @@ describe('AnnotationCanvas', () => {
     render(
       <AnnotationCanvas
         screenshot="data:image/png;base64,stub"
+        serverUrl="https://example.com"
         onSave={onSave}
         onCancel={onCancel}
       />,
@@ -114,6 +115,7 @@ describe('AnnotationCanvas', () => {
     render(
       <AnnotationCanvas
         screenshot="data:image/png;base64,stub"
+        serverUrl="https://example.com"
         onSave={() => undefined}
         onCancel={() => undefined}
       />,
@@ -190,6 +192,7 @@ describe('AnnotationCanvas', () => {
     render(
       <AnnotationCanvas
         screenshot="data:image/png;base64,stub"
+        serverUrl="https://example.com"
         onSave={() => undefined}
         onCancel={() => undefined}
       />,
@@ -248,6 +251,7 @@ describe('AnnotationCanvas', () => {
     render(
       <AnnotationCanvas
         screenshot="data:image/png;base64,stub"
+        serverUrl="https://example.com"
         onSave={() => undefined}
         onCancel={() => undefined}
       />,
@@ -316,6 +320,61 @@ describe('AnnotationCanvas', () => {
     );
     await waitFor(() => canvas.selection === true, 'Select should enable selection');
     expect(canvas.defaultCursor).toBe('default');
+
+    render(null, container);
+    container.remove();
+  });
+
+  it('shows loading, then an error with retry, and renders the editor once fabric loads', async () => {
+    // @ts-expect-error - Query params give a module instance where fabric is not loaded yet.
+    const { AnnotationCanvas } = await import('../../annotate/AnnotationCanvas?lazy-load');
+    // Dynamic so it resolves the fabric mock installed above; a static import would be hoisted.
+    const fabricModule = await import('fabric');
+
+    let rejectFirst: (error: Error) => void = () => undefined;
+    const loadFabricModule = mock((_serverUrl: string) =>
+      loadFabricModule.mock.calls.length === 1
+        ? new Promise<typeof fabricModule>((_, reject) => {
+            rejectFirst = reject;
+          })
+        : Promise.resolve(fabricModule)
+    );
+    const onCancel = mock(() => undefined);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    render(
+      <AnnotationCanvas
+        screenshot="data:image/png;base64,stub"
+        serverUrl="https://bugs.example.com"
+        loadFabricModule={loadFabricModule}
+        onSave={() => undefined}
+        onCancel={onCancel}
+      />,
+      container
+    );
+
+    await waitFor(() => loadFabricModule.mock.calls.length === 1, 'Loader not called');
+    expect(loadFabricModule.mock.calls[0]).toEqual(['https://bugs.example.com']);
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      'Loading annotation tools'
+    );
+    expect(container.querySelector('canvas')).toBeNull();
+
+    rejectFirst(new Error('offline'));
+    await waitFor(() => container.querySelector('[role="alert"]') !== null, 'No error state');
+    const buttons = () => Array.from(container.querySelectorAll('button'));
+    buttons()
+      .find((btn) => btn.textContent?.trim() === 'Cancel')
+      ?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    buttons()
+      .find((btn) => btn.textContent?.trim() === 'Retry')
+      ?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await waitFor(() => container.querySelector('canvas') !== null, 'Editor not rendered');
+    expect(loadFabricModule).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
 
     render(null, container);
     container.remove();

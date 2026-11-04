@@ -104,6 +104,10 @@ const fr: WidgetCatalog = {
   'annotation.defaultText': 'Texte',
   'annotation.buttons.cancel': 'Annuler',
   'annotation.buttons.done': 'Terminer',
+  'annotation.buttons.retry': 'Réessayer',
+  'annotation.loading': 'Chargement des outils d’annotation…',
+  'annotation.loadError':
+    'Impossible de charger les outils d’annotation. Vérifiez votre connexion et réessayez.',
 };
 
 export default fr;

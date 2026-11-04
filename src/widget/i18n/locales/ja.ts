@@ -101,6 +101,10 @@ const ja: WidgetCatalog = {
   'annotation.defaultText': 'テキスト',
   'annotation.buttons.cancel': 'キャンセル',
   'annotation.buttons.done': '完了',
+  'annotation.buttons.retry': '再試行',
+  'annotation.loading': '注釈ツールを読み込んでいます…',
+  'annotation.loadError':
+    '注釈ツールを読み込めませんでした。接続を確認して、もう一度お試しください。',
 };
 
 export default ja;

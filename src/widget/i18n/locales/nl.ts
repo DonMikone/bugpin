@@ -105,6 +105,10 @@ const nl: WidgetCatalog = {
   'annotation.defaultText': 'Tekst',
   'annotation.buttons.cancel': 'Annuleren',
   'annotation.buttons.done': 'Klaar',
+  'annotation.buttons.retry': 'Opnieuw proberen',
+  'annotation.loading': 'Annotatietools worden geladen…',
+  'annotation.loadError':
+    'De annotatietools konden niet worden geladen. Controleer je verbinding en probeer het opnieuw.',
 };
 
 export default nl;

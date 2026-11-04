@@ -78,6 +78,17 @@ For automatic script-tag initialization:
 
 The reporter can still edit both fields before submitting.
 
+## Annotation tools loading
+
+The annotation editor (fabric.js) is not part of the initial bundle. It is fetched in the
+background when the widget dialog opens:
+
+- Hosted `/widget.js`: loads `/widget-annotate.js` from the BugPin server (`serverUrl` or
+  `data-server-url`) and reuses the `nonce` of the `<script>` tag that loaded `widget.js`. A
+  `script-src` Content Security Policy that already allows the BugPin server covers both files.
+- npm package: loads fabric through a dynamic `import()`, which your bundler emits as a separate
+  chunk.
+
 ## Privacy and diagnostic capture
 
 The server controls which diagnostic categories the widget may collect. EU Privacy Mode disables

@@ -1,6 +1,6 @@
 import { FunctionComponent, JSX } from 'preact';
 import { useEffect, useRef, useState, useCallback } from 'preact/hooks';
-import * as fabric from 'fabric';
+import type * as Fabric from 'fabric';
 import {
   MousePointer2,
   Move,
@@ -17,11 +17,13 @@ import {
   ZoomOut,
   Maximize,
   ZoomIn,
+  LoaderCircle,
 } from 'lucide-preact';
 import { cn } from '../lib/utils';
 import { Button } from '../components/ui';
 import { useLocale } from '../hooks/use-locale.js';
 import { t } from '../i18n/index.js';
+import { loadFabric, type FabricModule } from './fabric-loader.js';
 
 export type AnnotationTool =
   'select' | 'pan' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'circle' | 'text' | 'pixelate';
@@ -31,7 +33,7 @@ interface Point {
   y: number;
 }
 
-interface FabricObjectWithStartPoint extends fabric.Object {
+interface FabricObjectWithStartPoint extends Fabric.Object {
   _startPoint?: Point;
 }
 
@@ -41,31 +43,55 @@ interface PixelateData {
   generationId?: number;
 }
 
-interface FabricObjectWithData extends fabric.FabricObject {
+interface FabricObjectWithData extends Fabric.FabricObject {
   data?: PixelateData;
 }
 
-// Fabric v7 changed origin defaults from 'left'/'top' to 'center' — override back
-// since all positioning code assumes top-left origin
-fabric.FabricObject.ownDefaults.originX = 'left';
-fabric.FabricObject.ownDefaults.originY = 'top';
+// Lazily loaded fabric namespace; assigned by setupFabric() before AnnotationEditor renders.
+let fabric: FabricModule;
+let fabricReady = false;
 
-// Extend Fabric serialization to include custom 'data' field (with HMR guard)
-const TO_OBJECT_PATCHED = Symbol.for('bugpin-toObject-patched');
-if (!(fabric.FabricObject.prototype as unknown as Record<symbol, boolean>)[TO_OBJECT_PATCHED]) {
-  const originalToObject = fabric.FabricObject.prototype.toObject;
-  fabric.FabricObject.prototype.toObject = function (propertiesToInclude?: string[]) {
-    // Deduplicate properties array to avoid duplicates if caller already includes 'data'
-    const props = [...new Set(['data', ...(propertiesToInclude || [])])];
-    return originalToObject.call(this, props);
-  };
-  (fabric.FabricObject.prototype as unknown as Record<symbol, boolean>)[TO_OBJECT_PATCHED] = true;
+function setupFabric(loaded: FabricModule): void {
+  if (fabricReady) return;
+  fabric = loaded;
+
+  // Fabric v7 changed origin defaults from 'left'/'top' to 'center' — override back
+  // since all positioning code assumes top-left origin
+  fabric.FabricObject.ownDefaults.originX = 'left';
+  fabric.FabricObject.ownDefaults.originY = 'top';
+
+  // Extend Fabric serialization to include custom 'data' field (with HMR guard)
+  const TO_OBJECT_PATCHED = Symbol.for('bugpin-toObject-patched');
+  if (!(fabric.FabricObject.prototype as unknown as Record<symbol, boolean>)[TO_OBJECT_PATCHED]) {
+    const originalToObject = fabric.FabricObject.prototype.toObject;
+    fabric.FabricObject.prototype.toObject = function (propertiesToInclude?: string[]) {
+      // Deduplicate properties array to avoid duplicates if caller already includes 'data'
+      const props = [...new Set(['data', ...(propertiesToInclude || [])])];
+      return originalToObject.call(this, props);
+    };
+    (fabric.FabricObject.prototype as unknown as Record<symbol, boolean>)[TO_OBJECT_PATCHED] = true;
+  }
+  fabricReady = true;
 }
 
-interface AnnotationCanvasProps {
+/** Starts loading fabric in the background, e.g. when the widget dialog opens. */
+export function preloadAnnotationCanvas(serverUrl: string): void {
+  loadFabric(serverUrl).then(setupFabric, () => {
+    // Ignored: AnnotationCanvas retries and shows the error when it is actually opened.
+  });
+}
+
+interface AnnotationEditorProps {
   screenshot: string;
   onSave: (annotatedImage: string, annotations: object) => void;
   onCancel: () => void;
+}
+
+interface AnnotationCanvasProps extends AnnotationEditorProps {
+  /** BugPin server origin; the IIFE widget loads the fabric bundle from there. */
+  serverUrl: string;
+  /** Test seam for the fabric loader. */
+  loadFabricModule?: (serverUrl: string) => Promise<FabricModule>;
 }
 
 const COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#8b5cf6', '#000000'];
@@ -76,9 +102,9 @@ let pixelateGenerationCounter = 0;
 
 // Helper to regenerate pixelation for an object at its current canvas position
 function regeneratePixelate(
-  canvas: fabric.Canvas,
-  obj: fabric.FabricImage,
-  bgImage: fabric.FabricImage
+  canvas: Fabric.Canvas,
+  obj: Fabric.FabricImage,
+  bgImage: Fabric.FabricImage
 ): void {
   const objWithData = obj as FabricObjectWithData;
 
@@ -181,7 +207,7 @@ function regeneratePixelate(
   canvas.renderAll();
 }
 
-export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
+const AnnotationEditor: FunctionComponent<AnnotationEditorProps> = ({
   screenshot,
   onSave,
   onCancel,
@@ -189,7 +215,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   useLocale();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasWrapperRef = useRef<HTMLDivElement>(null);
-  const fabricRef = useRef<fabric.Canvas | null>(null);
+  const fabricRef = useRef<Fabric.Canvas | null>(null);
   const [activeTool, setActiveTool] = useState<AnnotationTool>('select');
   const [activeColor, setActiveColor] = useState('#ef4444');
   const [strokeWidth, setStrokeWidth] = useState(4);
@@ -261,7 +287,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         obj instanceof fabric.FabricImage &&
         canvas.backgroundImage
       ) {
-        regeneratePixelate(canvas, obj, canvas.backgroundImage as fabric.FabricImage);
+        regeneratePixelate(canvas, obj, canvas.backgroundImage as Fabric.FabricImage);
         saveToHistory();
       }
     });
@@ -354,7 +380,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
 
   // Handle shape drawing
   const handleCanvasMouseDown = useCallback(
-    (e: fabric.TPointerEventInfo) => {
+    (e: Fabric.TPointerEventInfo) => {
       if (
         !fabricRef.current ||
         activeTool === 'pen' ||
@@ -371,7 +397,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       const canvas = fabricRef.current;
       const pointer = e.scenePoint;
 
-      let shape: fabric.FabricObject | null = null;
+      let shape: Fabric.FabricObject | null = null;
 
       switch (activeTool) {
         case 'rectangle':
@@ -425,7 +451,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
             hasBorders: false,
           });
           // Mark as arrow for special handling in mouse move/up
-          (shape as fabric.FabricObject & { _isArrow?: boolean })._isArrow = true;
+          (shape as Fabric.FabricObject & { _isArrow?: boolean })._isArrow = true;
           break;
 
         case 'text':
@@ -439,7 +465,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           });
           canvas.add(shape);
           canvas.setActiveObject(shape);
-          (shape as fabric.IText).enterEditing();
+          (shape as Fabric.IText).enterEditing();
           isDrawingRef.current = false;
           return;
 
@@ -465,13 +491,13 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         (shape as FabricObjectWithStartPoint)._startPoint = { x: pointer.x, y: pointer.y };
         canvas.add(shape);
         // Store reference for mouse move tracking without making it visually active
-        (canvas as unknown as { _drawingShape: fabric.FabricObject })._drawingShape = shape;
+        (canvas as unknown as { _drawingShape: Fabric.FabricObject })._drawingShape = shape;
       }
     },
     [activeTool, activeColor, strokeWidth]
   );
 
-  const handleCanvasMouseMove = useCallback((e: fabric.TPointerEventInfo) => {
+  const handleCanvasMouseMove = useCallback((e: Fabric.TPointerEventInfo) => {
     if (!fabricRef.current || !isDrawingRef.current) return;
 
     const canvas = fabricRef.current;
@@ -524,7 +550,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         const isPixelateShape = activeTool === 'pixelate' && drawingShape instanceof fabric.Rect;
 
         if (isPixelateShape && canvas.backgroundImage) {
-          const rect = drawingShape as fabric.Rect;
+          const rect = drawingShape as Fabric.Rect;
 
           // Save current zoom and viewport state
           const currentZoom = canvas.getZoom();
@@ -546,7 +572,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           // Only create pixelated region if it has meaningful size
           if (width > 5 && height > 5) {
             // Get the background image
-            const bgImage = canvas.backgroundImage as fabric.FabricImage;
+            const bgImage = canvas.backgroundImage as Fabric.FabricImage;
             const bgElement = bgImage.getElement() as HTMLImageElement;
 
             // Calculate scale factor between canvas and original image
@@ -586,7 +612,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
               });
 
               // Store metadata for identification
-              (regionImage as fabric.FabricObject & { data?: Record<string, unknown> }).data = {
+              (regionImage as Fabric.FabricObject & { data?: Record<string, unknown> }).data = {
                 type: 'pixelate',
                 blockSize,
               };
@@ -610,7 +636,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           );
           canvas.renderAll();
         } else if (
-          (drawingShape as fabric.FabricObject & { _isArrow?: boolean })._isArrow &&
+          (drawingShape as Fabric.FabricObject & { _isArrow?: boolean })._isArrow &&
           drawingShape instanceof fabric.Line
         ) {
           // Convert arrow line to arrow with arrowhead
@@ -689,7 +715,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         }
 
         // Clear the drawing reference
-        (canvas as unknown as { _drawingShape?: fabric.FabricObject })._drawingShape = undefined;
+        (canvas as unknown as { _drawingShape?: Fabric.FabricObject })._drawingShape = undefined;
       }
 
       saveToHistory();
@@ -735,7 +761,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
 
     // Regenerate pixelate patches at export resolution for crisp redaction
     const pixelateObjects: {
-      obj: fabric.FabricImage;
+      obj: Fabric.FabricImage;
       originalElement: HTMLCanvasElement | HTMLImageElement;
       originalState: {
         width: number;
@@ -753,7 +779,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     }[] = [];
 
     if (canvas.backgroundImage && multiplier > 1) {
-      const bgImage = canvas.backgroundImage as fabric.FabricImage;
+      const bgImage = canvas.backgroundImage as Fabric.FabricImage;
       const bgElement = bgImage.getElement() as HTMLImageElement;
       const bgScaleX = bgImage.scaleX || 1;
       const bgScaleY = bgImage.scaleY || 1;
@@ -903,7 +929,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     if (!fabricRef.current) return;
     const canvas = fabricRef.current;
 
-    const handleMouseDown = (opt: fabric.TPointerEventInfo) => {
+    const handleMouseDown = (opt: Fabric.TPointerEventInfo) => {
       const evt = opt.e as MouseEvent;
       if (
         evt.buttons === 2 ||
@@ -919,7 +945,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       }
     };
 
-    const handleMouseMove = (opt: fabric.TPointerEventInfo) => {
+    const handleMouseMove = (opt: Fabric.TPointerEventInfo) => {
       if (isPanningRef.current && lastPosRef.current) {
         const evt = opt.e as MouseEvent;
         const vpt = canvas.viewportTransform!;
@@ -1177,6 +1203,66 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         </Button>
         <Button class="flex-1" onClick={handleSave}>
           {t('annotation.buttons.done')}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+type FabricStatus = 'loading' | 'ready' | 'error';
+
+export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
+  serverUrl,
+  loadFabricModule = loadFabric,
+  ...editorProps
+}) => {
+  useLocale();
+  const [status, setStatus] = useState<FabricStatus>(fabricReady ? 'ready' : 'loading');
+
+  useEffect(() => {
+    if (status !== 'loading') return;
+    let active = true;
+    loadFabricModule(serverUrl).then(
+      (loaded) => {
+        setupFabric(loaded);
+        if (active) setStatus('ready');
+      },
+      () => {
+        if (active) setStatus('error');
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [status, serverUrl, loadFabricModule]);
+
+  if (status === 'ready') {
+    return <AnnotationEditor {...editorProps} />;
+  }
+
+  return (
+    <div class="h-full min-h-0 flex flex-col">
+      <div
+        class="flex-auto min-h-0 flex flex-col items-center justify-center gap-3 p-4 bg-muted text-sm text-muted-foreground"
+        role={status === 'error' ? 'alert' : 'status'}
+      >
+        {status === 'loading' ? (
+          <>
+            <LoaderCircle class="w-6 h-6 animate-spin" />
+            <span>{t('annotation.loading')}</span>
+          </>
+        ) : (
+          <>
+            <span>{t('annotation.loadError')}</span>
+            <Button variant="outline" onClick={() => setStatus('loading')}>
+              {t('annotation.buttons.retry')}
+            </Button>
+          </>
+        )}
+      </div>
+      <div class="shrink-0 flex gap-3 p-4 border-t border-solid border-border bg-muted">
+        <Button variant="outline" class="flex-1" onClick={editorProps.onCancel}>
+          {t('annotation.buttons.cancel')}
         </Button>
       </div>
     </div>
