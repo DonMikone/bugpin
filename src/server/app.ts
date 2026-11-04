@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { logger as honoLogger } from 'hono/logger';
 import { secureHeaders } from 'hono/secure-headers';
 import { createApiRouter } from './routes/index.js';
+import { createWidgetScriptHandler } from './routes/widget/script.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { httpsEnforcement } from './middleware/https-enforcement.js';
 import { config } from './config.js';
@@ -249,27 +250,7 @@ export function createApp(): Hono {
   app.get('/admin/branding/*', serveBranding);
 
   // Serve widget script
-  app.get('/widget.js', async (c) => {
-    const filePath = `${config.widgetDir}/widget.js`;
-
-    try {
-      const file = Bun.file(filePath);
-      if (await file.exists()) {
-        return new Response(file, {
-          headers: {
-            'Content-Type': 'application/javascript',
-            'Cache-Control': 'public, max-age=3600', // 1 hour
-            'Access-Control-Allow-Origin': '*', // Allow widget to be loaded from any domain
-            'Cross-Origin-Resource-Policy': 'cross-origin',
-          },
-        });
-      }
-    } catch {
-      // File not found
-    }
-
-    return c.json({ success: false, error: 'NOT_FOUND', message: 'Widget not found' }, 404);
-  });
+  app.get('/widget.js', createWidgetScriptHandler(`${config.widgetDir}/widget.js`));
 
   // Root redirect
   app.get('/', (c) => {
