@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -6,6 +6,13 @@ import { server } from '../../mocks/server';
 import { renderWithProviders } from '../../utils';
 import { Reports } from '../../../pages/workspace/Reports';
 import { api } from '../../../api/client';
+
+const FILTER_STORAGE_KEY = 'bugpin:report-filters:user-1';
+
+// Filters chosen in one test are remembered in localStorage and would leak into the next.
+beforeEach(() => {
+  localStorage.clear();
+});
 
 describe('Reports Page', () => {
   it('renders reports page heading', async () => {
@@ -459,5 +466,60 @@ describe('Reports Page - Bulk Actions', () => {
       expect(screen.getByText(/Delete 1 reports\?/)).toBeInTheDocument();
       expect(screen.getByText(/This action cannot be undone/)).toBeInTheDocument();
     });
+  });
+});
+
+describe('Reports Page - Remembered filters', () => {
+  it('restores the stored filters when the URL has none', async () => {
+    localStorage.setItem(FILTER_STORAGE_KEY, 'source=manual&search=form');
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Form validation issue')[0]).toBeInTheDocument();
+      expect(screen.queryByText('Button not working')).not.toBeInTheDocument();
+    });
+    expect(screen.getByPlaceholderText('Search reports...')).toHaveValue('form');
+  });
+
+  it('prefers filters from the URL and remembers them instead', async () => {
+    localStorage.setItem(FILTER_STORAGE_KEY, 'source=manual');
+    renderWithProviders(<Reports />, { initialEntries: ['/reports?source=widget&page=2'] });
+
+    await waitFor(() => {
+      expect(localStorage.getItem(FILTER_STORAGE_KEY)).toBe('source=widget');
+    });
+    expect(screen.getAllByText('Button not working')[0]).toBeInTheDocument();
+    expect(screen.queryByText('Form validation issue')).not.toBeInTheDocument();
+  });
+
+  it('remembers a filter chosen in the list', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Button not working')[0]).toBeInTheDocument();
+    });
+
+    await user.click(screen.getAllByRole('combobox')[4]);
+    await user.click(await screen.findByText('Manual'));
+
+    await waitFor(() => {
+      expect(localStorage.getItem(FILTER_STORAGE_KEY)).toBe('source=manual');
+    });
+  });
+
+  it('resets all filters and forgets them', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(FILTER_STORAGE_KEY, 'source=manual&search=form');
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+
+    await user.click(await screen.findByRole('button', { name: /Reset filters/i }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Button not working')[0]).toBeInTheDocument();
+    });
+    expect(localStorage.getItem(FILTER_STORAGE_KEY)).toBeNull();
+    expect(screen.getByPlaceholderText('Search reports...')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: /Reset filters/i })).not.toBeInTheDocument();
   });
 });

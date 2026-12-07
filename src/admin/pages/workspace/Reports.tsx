@@ -1,9 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { Navigate, useSearchParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { api, getApiErrorMessage } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+import {
+  REPORT_FILTER_KEYS,
+  hasReportFilters,
+  readStoredReportFilters,
+  storeReportFilters,
+} from '../../lib/reportFilters';
 import { Card, CardContent } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
@@ -128,7 +134,27 @@ function normalizeManualReportUrl(value: string): string {
   return `https://${trimmed}`;
 }
 
+/**
+ * Opening the list without filters in the URL restores the user's last used filters
+ * once; afterwards the URL alone decides, so clearing all filters stays cleared.
+ */
 export function Reports() {
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const [restoreChecked, setRestoreChecked] = useState(false);
+
+  if (user && !restoreChecked) {
+    if (!hasReportFilters(searchParams)) {
+      const stored = readStoredReportFilters(user.id).toString();
+      if (stored) return <Navigate replace to={{ search: `?${stored}` }} />;
+    }
+    setRestoreChecked(true);
+  }
+
+  return <ReportsList />;
+}
+
+function ReportsList() {
   const { user } = useAuth();
   const canManageReports = user?.role === 'admin' || user?.role === 'editor';
   const [searchParams, setSearchParams] = useSearchParams();
@@ -148,6 +174,10 @@ export function Reports() {
   const projectId = searchParams.get('projectId') || '';
   const assignedTo = searchParams.get('assignedTo') || '';
   const source = searchParams.get('source') || '';
+
+  useEffect(() => {
+    if (user) storeReportFilters(user.id, searchParams);
+  }, [user, searchParams]);
 
   // Fetch projects for filter
   const { data: projectsData } = useQuery({
@@ -392,6 +422,14 @@ export function Reports() {
     setSearchParams(params);
   };
 
+  const handleResetFilters = () => {
+    const params = new URLSearchParams(searchParams);
+    for (const key of REPORT_FILTER_KEYS) params.delete(key);
+    params.set('page', '1');
+    setSearch('');
+    setSearchParams(params);
+  };
+
   const handlePageChange = (nextPage: number) => {
     const params = new URLSearchParams(searchParams);
     params.set('page', String(nextPage));
@@ -521,6 +559,13 @@ export function Reports() {
                 <SelectItem value="manual">Manual</SelectItem>
               </SelectContent>
             </Select>
+
+            {hasReportFilters(searchParams) && (
+              <Button variant="ghost" onClick={handleResetFilters}>
+                <X className="h-4 w-4 mr-2" />
+                Reset filters
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
